@@ -14,9 +14,10 @@
 // clear at the crossing. Check the console (ECHO) for the derived numbers.
 
 /* [What to show] */
-part          = "assembly"; // [assembly, sprocket, base, fit_test]
+part          = "assembly"; // [assembly, assembled_stl, sprocket, base, fit_test]
 show_chain    = true;
 show_bearings = true;
+show_link_boxes = true; // assembled_stl: a box where each chain link should sit
 
 /* [Chain: ANSI 25H - measure yours with calipers] */
 chain_pitch     = 6.35;  // 1/4"
@@ -256,6 +257,61 @@ module chain_ghost() {
     }
 }
 
+// One box per link, placed along the chain path. Each box spans from one
+// roller to the next (shortened by link_box_gap so the links read as separate
+// boxes), is chain_plate_h tall and chain_overall_w wide, and is turned so
+// its width follows the pin direction, including the twist along the free
+// runs. Rough markers only: they overlap the teeth, and real inner and outer
+// links overlap each other.
+//
+// Path order, in pitches: wrap round the far side of A (anticlockwise), the
+// rear run from A's bottom to B's top, wrap round the far side of B
+// (clockwise), then the front run from B's bottom back to A's top.
+link_box_gap = 0.6;
+
+wrap_p  = teeth * (360 - 2 * phi1) / 360;      // pitches wrapped on each sprocket
+run_p   = norm(PB - PA) / chain_pitch;         // pitches in each free run
+path_p  = 2 * (wrap_p + run_p);                // ~chain_links
+PA2     = [PA[0], -PA[1], -PA[2]];             // rear run, A end
+PB2     = [PB[0], -PB[1], -PB[2]];             // rear run, B end
+
+function pt_A(a) = [-C / 2 + R * cos(a), R * sin(a) * cos(th),  R * sin(a) * sin(th)];
+function pt_B(a) = [ C / 2 + R * cos(a), R * sin(a) * cos(th), -R * sin(a) * sin(th)];
+
+// Roller position at u pitches along the path (u in [0, chain_links]).
+function roller_pos(u) =
+    let(v = u * path_p / chain_links, step = 360 / teeth)
+    v < wrap_p              ? pt_A(phi1 + v * step) :
+    v < wrap_p + run_p      ? PA2 + (PB2 - PA2) * ((v - wrap_p) / run_p) :
+    v < 2 * wrap_p + run_p  ? pt_B(180 - phi1 - (v - wrap_p - run_p) * step) :
+                              PB + (PA - PB) * ((v - 2 * wrap_p - run_p) / run_p);
+
+// Pin direction at u: the sprocket's axis on a wrap, blending between the two
+// axes along a free run (the twist).
+function pin_dir(u) =
+    let(v = u * path_p / chain_links)
+    v < wrap_p              ? nA :
+    v < wrap_p + run_p      ? unit(nA + (nB - nA) * ((v - wrap_p) / run_p)) :
+    v < 2 * wrap_p + run_p  ? nB :
+                              unit(nB + (nA - nB) * ((v - 2 * wrap_p - run_p) / run_p));
+
+module link_boxes() {
+    for (i = [0 : chain_links - 1]) {
+        p0 = roller_pos(i);
+        p1 = roller_pos(i + 1);
+        along = unit(p1 - p0);
+        pm = pin_dir(i + 0.5);
+        pin = unit(pm - (pm * along) * along);
+        across = cross(pin, along);
+        mid = (p0 + p1) / 2;
+        multmatrix([[across[0], along[0], pin[0], mid[0]],
+                    [across[1], along[1], pin[1], mid[1]],
+                    [across[2], along[2], pin[2], mid[2]],
+                    [0, 0, 0, 1]])
+            cube([chain_plate_h, norm(p1 - p0) - link_box_gap, chain_overall_w], center = true);
+    }
+}
+
 // ---------------------------------------------------------------- fit test
 // A bearing ring and a post. Print this first and adjust brg_bore and post_d.
 
@@ -281,6 +337,16 @@ if (part == "sprocket") {
     translate([0, 0, -(base_top - base_t)]) base();
 } else if (part == "fit_test") {
     fit_test();
+} else if (part == "assembled_stl") {
+    // Base and both sprockets in their assembled positions, without bearings
+    // or chain, with the base sitting on z = 0. For viewing or sharing, not
+    // printing: the sprockets would print floating in mid-air.
+    translate([0, 0, -(base_top - base_t)]) {
+        base();
+        at_A() sprocket();
+        at_B() sprocket();
+        if (show_link_boxes) link_boxes();
+    }
 } else {
     color("SlateGray") base();
     color("Goldenrod") { at_A() sprocket(); at_B() sprocket(); }
