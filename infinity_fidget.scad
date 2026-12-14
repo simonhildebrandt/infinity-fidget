@@ -14,23 +14,37 @@
 // clear at the crossing. Check the console (ECHO) for the derived numbers.
 
 /* [What to show] */
-part          = "assembly"; // [assembly, assembled_stl, sprocket, base, fit_test]
+part          = "assembly"; // [assembly, assembled_stl, sprocket, base, fit_test, chain_test]
 show_chain    = true;
 show_bearings = true;
 show_link_boxes = true; // assembled_stl: a box where each chain link should sit
 
-/* [Chain: ANSI 25H - measure yours with calipers] */
-chain_pitch     = 6.35;  // 1/4"
-roller_d        = 3.30;  // bushing/roller diameter
-chain_inner_w   = 3.18;  // gap between inner plates
-chain_overall_w = 8.4;   // full width across pin heads (the "thickness" at the crossing)
-chain_plate_h   = 6.0;   // link plate height
-chain_links     = 40;    // must be even (no offset/half link)
+/* [Printed chain - print-in-place, printed on edge] */
+// Roller-chain style links with printed pins. Printed standing on edge
+// (pins horizontal) so every link starts on the bed and the pins' layer
+// lines run along them. Pin clearance and the gaps between plates let each
+// joint rock a few degrees: that's the twist and sideways bend this layout
+// needs, which bought 25H chain didn't have.
+pc_pitch    = 8;
+pc_pin_d    = 3.0;   // pin diameter
+pc_roller_d = 5.8;   // bushing outside diameter: what the sprocket teeth seat on
+pc_plate_h  = 7.0;   // link plate height (across the chain)
+pc_outer_t  = 1.0;   // outer plate thickness
+pc_inner_t  = 1.0;   // inner plate thickness
+pc_band     = 2.4;   // gap between inner plates: the sprocket teeth run in here
+pc_gap      = 0.4;   // gap between inner and outer plates (also limits joint rock)
+pc_clear    = 0.4;   // radial clearance between pin and bore
+pc_chamfer  = 0.25;  // edge break on plates, stops the first layer fusing neighbours
+chain_links = 34;    // must be even
+
+/* [Chain test strips] */
+test_links = 11;                                    // links per strip
+test_sets  = [[0.3, 0.3], [0.4, 0.4], [0.5, 0.5]];  // [pin clearance, plate gap] per strip
 
 /* [Sprockets] */
-teeth          = 18;
-tooth_w        = 2.8;    // ANSI: ~0.93 x inner width, less a little
-tooth_chamfer  = 0.7;    // 45 deg chamfer on tooth tips, helps the chain lead in
+teeth          = 14;
+tooth_w        = 2.0;    // a little under pc_band
+tooth_chamfer  = 0.5;    // 45 deg chamfer on tooth tips, helps the chain lead in
 crossing_clear = 1.5;    // gap between the two runs where they cross
 centre_adjust  = 0;      // + tightens the chain, - loosens it
 
@@ -55,6 +69,16 @@ $fa = 2;
 $fs = 0.3;
 
 // ---------------------------------------------------------------- derived
+
+// Chain dimensions the sprockets and layout are built around.
+// (ANSI 25H for reference: pitch 6.35, roller 3.30, inner width 3.18,
+// overall width ~8.4, plate height ~6.0.)
+function pc_width(gap) = 2 * (pc_outer_t + gap + pc_inner_t) + pc_band;
+chain_pitch     = pc_pitch;
+roller_d        = pc_roller_d;
+chain_inner_w   = pc_band;
+chain_overall_w = pc_width(pc_gap);
+chain_plate_h   = pc_plate_h;
 
 R          = chain_pitch / (2 * sin(180 / teeth));           // pitch radius
 rs         = (1.005 * roller_d + 0.076) / 2;                  // ANSI seat radius
@@ -144,7 +168,9 @@ echo(str(
     "\n chain wrap            ", r2(360 - 2 * phi1), " deg per sprocket",
     "\n links per free run    ", r2(run_links),
     "\n twist along each run  ", r2(twist), " deg (", r2(twist / run_links), " deg per link)",
-    "\n sideways entry angle  ", r2(lateral), " deg at each sprocket"
+    "\n sideways entry angle  ", r2(lateral), " deg at each sprocket",
+    "\n chain width           ", r2(chain_overall_w), " mm",
+    "\n joint rock (printed)  ", r2(joint_rock(pc_clear, pc_gap)), " deg per joint"
 ));
 
 // ---------------------------------------------------------------- parts
@@ -312,6 +338,80 @@ module link_boxes() {
     }
 }
 
+// ---------------------------------------------------------------- printed chain
+// Print frame: x along the chain, y along the pins (0..width), z up.
+// Pin centres sit at z = pc_plate_h / 2, so every plate's bottom edge is on
+// the bed. Links alternate outer (plates + pins) and inner (plates + bushings).
+
+pc_ro = pc_plate_h / 2;
+
+// Joint rock allowed by each source of play, in degrees.
+function rock_by_plates(gap)  = asin(gap / pc_ro);
+function rock_by_bore(clear)  = atan(2 * clear / (2 * pc_inner_t + pc_band));
+function joint_rock(clear, gap) = min(rock_by_plates(gap), rock_by_bore(clear));
+
+// Stadium-shaped plate from x0 to x0 + pitch, thickness t starting at y0,
+// with chamfered edges.
+module pc_plate(x0, y0, t) {
+    c = pc_chamfer;
+    hull() for (x = [x0, x0 + pc_pitch]) {
+        translate([x, y0 + c, pc_ro]) rotate([-90, 0, 0]) cylinder(r = pc_ro, h = t - 2 * c);
+        translate([x, y0, pc_ro])     rotate([-90, 0, 0]) cylinder(r = pc_ro - c, h = t);
+    }
+}
+
+module pc_outer_link(x0, gap) {
+    w = pc_width(gap);
+    pc_plate(x0, 0, pc_outer_t);
+    pc_plate(x0, w - pc_outer_t, pc_outer_t);
+    for (x = [x0, x0 + pc_pitch])
+        translate([x, 0, pc_ro]) rotate([-90, 0, 0]) cylinder(d = pc_pin_d, h = w);
+}
+
+module pc_inner_link(x0, clear, gap) {
+    w  = pc_width(gap);
+    y0 = pc_outer_t + gap;
+    span = 2 * pc_inner_t + pc_band;
+    difference() {
+        union() {
+            pc_plate(x0, y0, pc_inner_t);
+            pc_plate(x0, w - y0 - pc_inner_t, pc_inner_t);
+            for (x = [x0, x0 + pc_pitch])
+                translate([x, y0, pc_ro]) rotate([-90, 0, 0]) cylinder(d = pc_roller_d, h = span);
+        }
+        for (x = [x0, x0 + pc_pitch])
+            translate([x, y0 - 1, pc_ro]) rotate([-90, 0, 0])
+                cylinder(d = pc_pin_d + 2 * clear, h = span + 2);
+    }
+}
+
+// A straight strip of n links, starting and ending with an outer link if n is odd.
+module pc_strip(n, clear, gap) {
+    for (i = [0 : n - 1])
+        if (i % 2 == 0) pc_outer_link(i * pc_pitch, gap);
+        else            pc_inner_link(i * pc_pitch, clear, gap);
+}
+
+// Test strips, one per [clearance, gap] set, each with a flat tab labelled
+// with its clearance. Bend and twist them by hand to pick the settings.
+module chain_test() {
+    for (k = [0 : len(test_sets) - 1]) {
+        clear = test_sets[k][0];
+        gap   = test_sets[k][1];
+        w     = pc_width(gap);
+        translate([0, k * (pc_width(0.6) + 6), 0]) {
+            pc_strip(test_links, clear, gap);
+            // Label tab, fused to the first outer link's plates.
+            translate([-pc_ro - 12, 0, 0]) cube([12 + 2, w, 1.2]);
+            translate([-pc_ro - 6, w / 2, 1.2 - 0.01]) linear_extrude(0.6)
+                text(str(clear), size = 3.5, halign = "center", valign = "center");
+        }
+        echo(str("test strip ", k + 1, ": clearance ", clear, ", gap ", gap,
+                 " -> joint can rock ~", r2(joint_rock(clear, gap)), " deg (plates allow ",
+                 r2(rock_by_plates(gap)), ", bore allows ", r2(rock_by_bore(clear)), ")"));
+    }
+}
+
 // ---------------------------------------------------------------- fit test
 // A bearing ring and a post. Print this first and adjust brg_bore and post_d.
 
@@ -337,6 +437,8 @@ if (part == "sprocket") {
     translate([0, 0, -(base_top - base_t)]) base();
 } else if (part == "fit_test") {
     fit_test();
+} else if (part == "chain_test") {
+    chain_test();
 } else if (part == "assembled_stl") {
     // Base and both sprockets in their assembled positions, without bearings
     // or chain, with the base sitting on z = 0. For viewing or sharing, not

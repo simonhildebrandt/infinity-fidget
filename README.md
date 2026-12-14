@@ -22,11 +22,13 @@ show or export:
 | `sprocket` | One sprocket with a 608 bearing pocket              | Print 2, back (lip) face down |
 | `base`     | Base plate with two tilted pedestals and posts      | Flat, no supports             |
 | `fit_test` | A bearing ring and a post for tuning press fits     | Print this first              |
+| `chain_test` | Three short printed-chain strips at different tolerances, each labelled with its pin clearance | Print in place as laid out (links on edge), no supports |
 
 ```sh
 openscad -D 'part="sprocket"' -o sprocket.stl infinity_fidget.scad
 openscad -D 'part="base"'     -o base.stl     infinity_fidget.scad
 openscad -D 'part="fit_test"' -o fit_test.stl infinity_fidget.scad
+openscad -D 'part="chain_test"' -o chain_test.stl infinity_fidget.scad
 openscad -D 'part="assembled_stl"' -o assembled.stl infinity_fidget.scad
 ```
 
@@ -73,42 +75,61 @@ centres, y is up, and z points towards the viewer.
 
 ## Current decisions
 
-### Size: palm-sized (40 links, 18 teeth)
+### Size: palm-sized (34 links, 14 teeth)
 
-About 112 × 53 × 23 mm. The numbers below assume 25H chain (overall width
-about 8.4 mm) and 1.5 mm of clearance at the crossing.
+About 124 × 53 × 22 mm (base outline). The numbers below assume the
+printed chain (8 mm pitch, 7.2 mm wide) and 1.5 mm of clearance at the
+crossing.
 
 | Links | Teeth | Length | Tilt  | Twist per link | Sideways entry |
 | ----- | ----- | ------ | ----- | -------------- | -------------- |
-| 40    | 18    | 112 mm | 19.3° | 4.2°           | 11.3°          |
-| 46    | 18    | 134 mm | 17.3° | 2.7°           | 7.4°           |
-| 52    | 18    | 154 mm | 16.7° | 2.1°           | 5.7°           |
-| 46    | 22    | 121 mm | 18.3° | 4.0°           | 13.2°          |
-| 52    | 22    | 144 mm | 14.9° | 2.3°           | 7.7°           |
+| 32    | 14    | 115 mm | 16.8° | 4.4°           | 9.3°           |
+| 34    | 14    | 124 mm | 15.9° | 3.6°           | 7.7°           |
+| 36    | 14    | 133 mm | 15.5° | 3.1°           | 6.6°           |
+| 40    | 14    | 151 mm | 15.0° | 2.5°           | 5.3°           |
+
+The default printed joint can rock about 6.5° (see below). The sideways
+bend at entry is spread over the first two or three joints of each run, so
+34 links should be comfortable and 32 is borderline.
 
 _Alternatives:_ a longer chain (the easiest way to reduce the sideways
 angle), or larger sprockets (less tilt, but a larger sideways angle unless
 the chain also gets longer).
 
-### Chain: bought ANSI 25H roller chain
+### Chain: 3D-printed, print-in-place, roller-chain style
 
-25H is cheap and widely available, and the model's sprockets are built
-around its dimensions. Its downside is width: about 8.4 mm across the pin
-heads, so the crossing needs a lot of separation and therefore a lot of
-tilt. 25H probably also tolerates less twist and sideways flex than this
-layout asks of it.
+Roller-chain look, with links alternating between outer links (plates and
+pins) and inner links (plates and bushings). The whole loop prints in one
+piece with no connecting link needed.
 
-_Alternatives:_
+- **Printed on edge.** Each link stands on its plates with the pins lying
+  horizontal. Every link starts on the bed, nothing prints in mid-air, and
+  the pins' layer lines run along the pins (their strong direction).
+- **Deliberate play.** Radial clearance between pin and bore (`pc_clear`)
+  and gaps between inner and outer plates (`pc_gap`) let each joint rock
+  sideways and twist. With the defaults (0.4 / 0.4), the plate gaps limit
+  rock to about 6.5°, and the bore would allow about 10°.
+- **Thinner than 25H.** 7.2 mm wide instead of 8.4 mm, which cuts the tilt
+  and the sideways bend.
+- **Printed pins** (3 mm) to start. Metal pins (cut 2 mm steel rod or dowel
+  pins) are the fallback if printed pins wear or snap.
 
-- **Standard 25 chain:** slightly narrower (about 7.9 mm), so slightly less
-  tilt.
+_Rejected:_
+
+- **ANSI 25H roller chain** (bought and tested): far too little twist and
+  almost no sideways bend. A crossed loop needs both.
+- **Ball chain:** flexes in every direction and is easy to drive, but it's
+  not the look we're after. Its standard connector is also wider and longer
+  than a ball, so the wheels would have to let it pass.
 - **Bicycle chain:** built for sideways flex, but the 1/2" pitch makes
   everything much bigger.
-- **3D-printed chain:** joints can be given deliberate twist and sideways
-  play, and the chain can be made thinner. Only worth doing if 25H proves
-  too stiff, or for looks.
-- **O-ring or round belt on pulleys:** trivial to cross. Useful as a quick
-  prototype of the layout, but it loses the chain aesthetic.
+- **Side-bow chain:** industrial chain designed to bend sideways, but not
+  made at this size.
+- **O-ring or round belt:** trivial to cross, but loses the chain look.
+  Still useful as a quick test of the layout.
+
+_Alternatives still open:_ ball-and-socket links (flex in every direction,
+but weaker, harder to print and less chain-like).
 
 ### Bearings: 608 skate bearings
 
@@ -125,8 +146,9 @@ post (stronger, and the sprockets can be removed).
 
 Teeth are ANSI-style: seat radius from the roller diameter, ANSI outside
 diameter, and flanks shaped as arcs centred on the neighbouring seat. They
-are about 2.8 mm thick, with 45° chamfers on the tips to help a chain that
-arrives at an angle lead in.
+are 2.0 mm thick (a little under the 2.4 mm gap between the printed chain's
+inner plates), with 45° chamfers on the tips to help a chain that arrives at
+an angle lead in.
 
 _Alternatives:_ thinner teeth or larger chamfers, to tolerate more sideways
 angle at entry.
@@ -148,14 +170,16 @@ are all derived from the inputs. _Alternatives:_ CadQuery or Fusion 360.
 
 ## Open questions and next steps
 
-- [ ] **Chain flex test.** Hold about 8 links of the actual 25H chain and
-      measure how far it twists and bends sideways. Pick the link count from
-      that.
-- [ ] Measure the actual chain (overall width, plate height, roller
-      diameter) and update the chain parameters.
+- [x] ~~Flex test of 25H chain~~: too stiff, so we switched to a printed chain.
+- [ ] Find out which printer the library has (model, nozzle, bed size).
+- [ ] **Print `chain_test`.** Check that every joint is free straight off
+      the bed, then twist and bend each strip by hand. Pick the loosest
+      clearance that still feels like chain rather than rattling, and set
+      `pc_clear` and `pc_gap` from it.
+- [ ] Add a `chain` part that prints the full closed loop (laid out as an
+      oval to fit the bed).
 - [ ] Print `fit_test`, then tune `brg_bore` and `post_d`.
-- [ ] Print a first assembly and check the crossing clearance and chain
-      tension.
+- [ ] Print a first assembly and check the crossing clearance, chain
+      tension, and how the chain runs over the sprockets.
 - [ ] Decide whether the sprockets need a finger grip or other features on
       the front face.
-- [ ] If 25H is too stiff, design a printed chain with extra joint play.
